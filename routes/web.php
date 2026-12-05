@@ -1,82 +1,64 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-
+use App\Http\Controllers\Admin\BookingController as AdminBookingController;
+use App\Http\Controllers\Admin\BusController;
+use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\RouteController as AdminRouteController;
+use App\Http\Controllers\Admin\ScheduleController as AdminScheduleController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HomeController;
-use App\Http\Controllers\ScheduleController; // publik
-
-// User
-use App\Http\Controllers\User\DashboardController as UserDashboardController;
+use App\Http\Controllers\ScheduleController;
 use App\Http\Controllers\User\BookingController as UserBookingController;
+use App\Http\Controllers\User\DashboardController as UserDashboardController;
+use App\Http\Controllers\User\ProfileController;
+use Illuminate\Support\Facades\Route;
 
-// Admin
-use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
-use App\Http\Controllers\Admin\UserController as AdminUserController;
-use App\Http\Controllers\Admin\ScheduleController as AdminScheduleController;
-use App\Http\Controllers\Admin\BookingController as AdminBookingController;
-use App\Http\Controllers\Admin\BusController; // <= penting
-
-// =======================
-// Public
-// =======================
+// ===== Publik =====
 Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/schedules', [ScheduleController::class, 'index'])->name('schedules.public');
+Route::get('/schedules/{schedule}', [ScheduleController::class, 'show'])->name('schedules.show');
 
-// =======================
-// Auth
-// =======================
-Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
-Route::post('/login', [AuthController::class, 'login']);
-Route::get('/register', [AuthController::class, 'showRegistrationForm'])->name('register');
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+// ===== Auth (tamu) — dibatasi agar tidak bisa ditebak password-nya (brute force) =====
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+    Route::get('/register', [AuthController::class, 'showRegistrationForm'])->name('register');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
+});
+Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
-// =======================
-// User (harus login)
-// =======================
-Route::middleware(['auth'])->prefix('dashboard')->group(function () {
+// ===== Pengguna (harus login) =====
+Route::middleware('auth')->prefix('dashboard')->group(function () {
     Route::get('/', [UserDashboardController::class, 'index'])->name('user.dashboard');
 
     Route::get('/my-bookings', [UserBookingController::class, 'index'])->name('user.bookings');
-    Route::post('/bookings', [UserBookingController::class, 'store'])->name('user.bookings.store');
+    Route::post('/bookings', [UserBookingController::class, 'store'])->middleware('throttle:pesan')->name('user.bookings.store');
+    Route::get('/bookings/{booking:booking_code}', [UserBookingController::class, 'show'])->name('user.bookings.show');
+    Route::post('/bookings/{booking:booking_code}/proof', [UserBookingController::class, 'uploadProof'])->middleware('throttle:10,1')->name('user.bookings.proof');
+    Route::post('/bookings/{booking:booking_code}/cancel', [UserBookingController::class, 'cancel'])->name('user.bookings.cancel');
+
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('user.profile');
+    Route::put('/profile', [ProfileController::class, 'update'])->name('user.profile.update');
+    Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->middleware('throttle:6,1')->name('user.profile.password');
 });
 
-// =======================
-// Admin (harus login + admin)
-// =======================
+// ===== Admin (login + role admin) =====
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
 
-    // ====== Manajemen Bus (CRUD lengkap, tanpa show) ======
-    // menghasilkan:
-    // admin.buses.index   GET    /admin/buses
-    // admin.buses.create  GET    /admin/buses/create
-    // admin.buses.store   POST   /admin/buses
-    // admin.buses.edit    GET    /admin/buses/{bus}/edit
-    // admin.buses.update  PUT|PATCH /admin/buses/{bus}
-    // admin.buses.destroy DELETE /admin/buses/{bus}
-    Route::resource('buses', BusController::class)
-        ->except(['show'])
-        ->names('buses');
+    Route::resource('buses', BusController::class)->except(['show']);
+    Route::resource('routes', AdminRouteController::class)->only(['index', 'store', 'update', 'destroy']);
 
-    // (opsional) Kalau nanti ada controller Routes sendiri, tinggal aktifkan:
-    // use App\Http\Controllers\Admin\RouteController as AdminRouteController;
-    // Route::resource('routes', AdminRouteController::class)->except(['show'])->names('routes');
-
-    // ====== Kelola Jadwal ======
     Route::get('/schedules', [AdminScheduleController::class, 'index'])->name('schedules.index');
     Route::post('/schedules', [AdminScheduleController::class, 'store'])->name('schedules.store');
-    Route::match(['put','patch'], '/schedules/{schedule}', [AdminScheduleController::class, 'update'])->name('schedules.update');
+    Route::match(['put', 'patch'], '/schedules/{schedule}', [AdminScheduleController::class, 'update'])->name('schedules.update');
     Route::delete('/schedules/{schedule}', [AdminScheduleController::class, 'destroy'])->name('schedules.destroy');
 
-    // ====== Kelola Pemesanan ======
     Route::get('/bookings', [AdminBookingController::class, 'index'])->name('bookings.index');
     Route::get('/bookings/{booking}', [AdminBookingController::class, 'show'])->name('bookings.show');
-    Route::match(['put','patch'], '/bookings/{booking}', [AdminBookingController::class, 'update'])->name('bookings.update');
+    Route::get('/bookings/{booking}/proof', [AdminBookingController::class, 'proof'])->name('bookings.proof');
+    Route::match(['put', 'patch'], '/bookings/{booking}', [AdminBookingController::class, 'update'])->name('bookings.update');
 
-    // ====== Users ======
-    Route::resource('users', AdminUserController::class)
-        ->except(['show', 'create', 'edit'])
-        ->names('users');
+    Route::resource('users', AdminUserController::class)->only(['index', 'store', 'update', 'destroy']);
 });

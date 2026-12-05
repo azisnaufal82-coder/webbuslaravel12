@@ -11,10 +11,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        // Register custom middleware
         $middleware->alias([
             'admin' => App\Http\Middleware\AdminMiddleware::class,
         ]);
+        // User yang sudah login dan membuka /login atau /register diarahkan ke dashboard.
+        $middleware->redirectUsersTo(fn () => auth()->user()?->isAdmin() ? route('admin.dashboard') : route('user.dashboard'));
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //
