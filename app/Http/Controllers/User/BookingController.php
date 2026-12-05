@@ -6,7 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\BookingSeat;
 use App\Models\Schedule;
+use App\Notifications\StatusPemesanan;
+use App\Services\Notifikasi;
 use App\Services\Pemesanan;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +32,9 @@ class BookingController extends Controller
 
     public function store(Request $request)
     {
+        // "0812-3456 7890" → "081234567890" (orang sering mengetik HP dengan spasi/tanda hubung)
+        $request->merge(['passenger_phone' => preg_replace('/[\s\-().]/', '', (string) $request->input('passenger_phone'))]);
+
         $data = $request->validate([
             'schedule_id' => ['required', 'integer', 'exists:schedules,id'],
             'seats' => ['required', 'array', 'min:1', 'max:' . self::MAKS_KURSI],
@@ -44,7 +50,25 @@ class BookingController extends Controller
         $kursi = array_map('intval', $data['seats']);
         sort($kursi);
 
-        $booking = DB::transaction(function () use ($data, $kursi) {
+        // Lepas kursi kedaluwarsa jadwal ini dulu (transaksi sendiri), supaya kursinya bisa dipesan lagi.
+        Pemesanan::lepasKedaluwarsa((int) $data['schedule_id']);
+
+        try {
+            $booking = $this->buatPemesanan($data, $kursi);
+        } catch (UniqueConstraintViolationException) {
+            // Pengaman terakhir: dua pemesanan menembus pengecekan bersamaan → database menolak yang kedua.
+            throw ValidationException::withMessages(['seats' => 'Kursi yang Anda pilih baru saja dipesan orang lain. Silakan pilih kursi lain.']);
+        }
+
+        Notifikasi::statusPemesanan($booking->id, StatusPemesanan::DIBUAT);
+
+        return redirect()->route('user.bookings.show', $booking)
+            ->with('success', 'Kursi berhasil dipesan. Selesaikan pembayaran dalam ' . Booking::BATAS_BAYAR_MENIT . ' menit.');
+    }
+
+    private function buatPemesanan(array $data, array $kursi): Booking
+    {
+        return DB::transaction(function () use ($data, $kursi) {
             // Kunci baris jadwal: pemesanan untuk jadwal yang sama diproses bergantian, bukan bersamaan.
             $schedule = Schedule::with('bus')->lockForUpdate()->findOrFail($data['schedule_id']);
 
@@ -59,8 +83,6 @@ class BookingController extends Controller
             if (max($kursi) > $kapasitas) {
                 throw ValidationException::withMessages(['seats' => "Nomor kursi tidak tersedia (bus ini {$kapasitas} kursi)."]);
             }
-
-            Pemesanan::lepasKedaluwarsa($schedule->id);
 
             $bentrok = array_values(array_intersect($kursi, $schedule->kursiTerisi()));
             if ($bentrok) {
@@ -85,9 +107,6 @@ class BookingController extends Controller
 
             return $booking;
         }, 3);
-
-        return redirect()->route('user.bookings.show', $booking)
-            ->with('success', 'Kursi berhasil dipesan. Selesaikan pembayaran dalam ' . Booking::BATAS_BAYAR_MENIT . ' menit.');
     }
 
     public function show(Booking $booking)
@@ -118,6 +137,8 @@ class BookingController extends Controller
         if ($lama) {
             Storage::disk('local')->delete($lama);
         }
+
+        Notifikasi::buktiTransferMasuk($booking->id);
 
         return back()->with('success', 'Bukti transfer terkirim. Admin akan memverifikasi pembayaran Anda.');
     }

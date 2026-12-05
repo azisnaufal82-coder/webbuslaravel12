@@ -42,6 +42,10 @@ class AuthController extends Controller
 
     public function register(Request $request)
     {
+        if ($request->filled('phone')) {
+            $request->merge(['phone' => preg_replace('/[\s\-().]/', '', (string) $request->input('phone'))]);
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:150', 'unique:users,email'],
