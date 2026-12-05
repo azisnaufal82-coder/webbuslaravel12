@@ -33,13 +33,6 @@
         </button>
     </div>
 
-    {{-- Flash Messages --}}
-    @if(session('success'))
-        <div class="alert alert-success"><i class="bi bi-check-circle me-2"></i>{{ session('success') }}</div>
-    @endif
-    @if(session('danger'))
-        <div class="alert alert-danger"><i class="bi bi-x-circle me-2"></i>{{ session('danger') }}</div>
-    @endif
     @if ($errors->any())
         <div class="alert alert-danger">
             <i class="bi bi-exclamation-triangle me-2"></i>Periksa kembali input Anda.
@@ -51,10 +44,6 @@
         </div>
     @endif
 
-    {{-- Urutkan berdasarkan ID desc (lebih ideal di controller) --}}
-    @php
-        $users = $users->sortByDesc('id');
-    @endphp
 
     <!-- Stats Cards -->
     <div class="row mb-4">
@@ -63,7 +52,7 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between">
                         <div>
-                            <h4>{{ $users->count() }}</h4>
+                            <h4>{{ $stats['total'] }}</h4>
                             <p>Total Users</p>
                         </div>
                         <div class="align-self-center">
@@ -78,7 +67,7 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between">
                         <div>
-                            <h4>{{ $users->where('role', 'user')->count() }}</h4>
+                            <h4>{{ $stats['user'] }}</h4>
                             <p>Regular Users</p>
                         </div>
                         <div class="align-self-center">
@@ -93,7 +82,7 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between">
                         <div>
-                            <h4>{{ $users->where('role', 'admin')->count() }}</h4>
+                            <h4>{{ $stats['admin'] }}</h4>
                             <p>Admin Users</p>
                         </div>
                         <div class="align-self-center">
@@ -108,7 +97,7 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between">
                         <div>
-                            <h4>{{ $users->where('created_at', '>=', now()->subDays(30))->count() }}</h4>
+                            <h4>{{ $stats['baru'] }}</h4>
                             <p>User Baru (30 hari)</p>
                         </div>
                         <div class="align-self-center">
@@ -125,12 +114,10 @@
         <div class="card-header bg-white">
             <div class="d-flex justify-content-between align-items-center">
                 <h5 class="card-title mb-0">Daftar Pengguna Sistem</h5>
-                <div class="input-group" style="width: 300px;">
-                    <input type="text" class="form-control" placeholder="Cari pengguna..." id="searchInput">
-                    <button class="btn btn-outline-secondary" type="button" id="searchButton">
-                        <i class="bi bi-search"></i>
-                    </button>
-                </div>
+                <form method="GET" class="input-group" style="max-width: 300px;">
+                    <input type="text" name="q" value="{{ $q }}" class="form-control" placeholder="Cari nama, email, HP...">
+                    <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-search"></i></button>
+                </form>
             </div>
         </div>
         <div class="card-body">
@@ -144,7 +131,7 @@
                                 <th>Email</th>
                                 <th>Role</th>
                                 <th>Tanggal Daftar</th>
-                                <th>Status</th>
+                                <th>Pemesanan</th>
                                 <th class="text-center">Aksi</th>
                             </tr>
                         </thead>
@@ -163,7 +150,7 @@
                                         </div>
                                     </div>
                                 </td>
-                                <td>{{ $user->email }}</td>
+                                <td>{{ $user->email }}@if($user->phone)<div class="small text-muted">{{ $user->phone }}</div>@endif</td>
                                 <td>
                                     <span class="badge bg-{{ $user->role == 'admin' ? 'danger' : 'primary' }} p-2">
                                         <i class="bi bi-{{ $user->role == 'admin' ? 'shield-check' : 'person' }} me-1"></i>
@@ -176,11 +163,7 @@
                                         <small class="text-muted">{{ $user->created_at->format('H:i') }}</small>
                                     </div>
                                 </td>
-                                <td>
-                                    <span class="badge bg-success p-2">
-                                        <i class="bi bi-check-circle me-1"></i>Aktif
-                                    </span>
-                                </td>
+                                <td>{{ $user->bookings_count }}</td>
                                 <td>
                                     <div class="d-flex justify-content-center gap-2">
                                         <!-- Detail -->
@@ -220,6 +203,7 @@
                         </tbody>
                     </table>
                 </div>
+                {{ $users->links() }}
             @else
                 <div class="text-center py-5">
                     <i class="bi bi-people display-1 text-muted"></i>
@@ -261,8 +245,8 @@
                         </span>
                     </div>
                     <div class="col-6">
-                        <strong><i class="bi bi-circle-fill me-1"></i>Status:</strong><br>
-                        <span class="badge bg-success mt-1">Aktif</span>
+                        <strong><i class="bi bi-telephone me-1"></i>No. HP:</strong><br>
+                        {{ $user->phone ?: '-' }}
                     </div>
                 </div>
                 <hr>
@@ -323,6 +307,10 @@
                                name="email" value="{{ $user->email }}" required>
                     </div>
                     <div class="mb-3">
+                        <label for="phone{{ $user->id }}" class="form-label"><i class="bi bi-telephone me-1"></i>No. HP</label>
+                        <input type="tel" class="form-control" id="phone{{ $user->id }}" name="phone" value="{{ $user->phone }}">
+                    </div>
+                    <div class="mb-3">
                         <label for="role{{ $user->id }}" class="form-label">
                             <i class="bi bi-person-badge me-1"></i>Role
                         </label>
@@ -369,7 +357,7 @@
                     </div>
                     <div class="mb-3">
                         <label for="password" class="form-label"><i class="bi bi-lock me-1"></i>Password</label>
-                        <input type="password" class="form-control" id="password" name="password" required placeholder="Masukkan password">
+                        <input type="password" class="form-control" id="password" name="password" required placeholder="Minimal 8 karakter" minlength="8">
                     </div>
                     <div class="mb-3">
                         <label for="role" class="form-label"><i class="bi bi-person-badge me-1"></i>Role</label>
@@ -440,25 +428,6 @@
 <script>
 // Pencarian real-time (pastikan script ini dimuat karena layout pakai @stack('scripts'))
 document.addEventListener('DOMContentLoaded', function() {
-    const searchInput  = document.getElementById('searchInput');
-    const searchButton = document.getElementById('searchButton');
-
-    if (searchInput && searchButton) {
-        const tableRows = document.querySelectorAll('tbody tr');
-
-        function performSearch() {
-            const searchTerm = (searchInput.value || '').toLowerCase();
-            tableRows.forEach(row => {
-                const userName  = (row.cells[1]?.textContent || '').toLowerCase();
-                const userEmail = (row.cells[2]?.textContent || '').toLowerCase();
-                row.style.display = (userName.includes(searchTerm) || userEmail.includes(searchTerm)) ? '' : 'none';
-            });
-        }
-
-        searchInput.addEventListener('input', performSearch);
-        searchButton.addEventListener('click', performSearch);
-    }
-
     // Tooltip Bootstrap
     const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
     tooltipTriggerList.forEach(el => new bootstrap.Tooltip(el));

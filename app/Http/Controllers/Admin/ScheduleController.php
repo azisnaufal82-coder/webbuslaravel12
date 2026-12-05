@@ -3,70 +3,51 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Schedule;
 use App\Models\Bus;
+use App\Models\BookingSeat;
 use App\Models\Route as BusRoute;
+use App\Models\Schedule;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
-use Carbon\Carbon;
+use Illuminate\Support\Carbon;
 
 class ScheduleController extends Controller
 {
-    /**
-     * Tampilkan daftar jadwal + filter + data pendukung (bus, route) untuk form tambah/edit.
-     */
     public function index(Request $request)
     {
-        $origin     = $request->query('origin', '');
-        $destination= $request->query('destination', '');
-        $date       = $request->query('date', ''); // yyyy-mm-dd
+        $origin = $request->query('origin', '');
+        $destination = $request->query('destination', '');
+        $date = $request->query('date', '');
 
-        $query = Schedule::with(['bus', 'route'])->orderByDesc('id');
+        $schedules = Schedule::query()
+            ->with(['bus', 'route'])
+            ->denganKursiTerpakai()
+            ->when($origin || $destination, function ($query) use ($origin, $destination) {
+                $query->whereHas('route', function ($q) use ($origin, $destination) {
+                    if ($origin) {
+                        $q->where('origin', 'like', "%{$origin}%");
+                    }
+                    if ($destination) {
+                        $q->where('destination', 'like', "%{$destination}%");
+                    }
+                });
+            })
+            ->when($date, fn ($q) => $q->whereDate('departure_time', Carbon::parse($date)->toDateString()))
+            ->orderByDesc('departure_time')
+            ->paginate(10)
+            ->withQueryString();
 
-        // Filter berdasarkan asal/tujuan (dari tabel routes)
-        if ($origin || $destination) {
-            $query->whereHas('route', function ($q) use ($origin, $destination) {
-                if ($origin) {
-                    $q->where('origin', 'like', "%{$origin}%");
-                }
-                if ($destination) {
-                    $q->where('destination', 'like', "%{$destination}%");
-                }
-            });
-        }
-
-        // Filter tanggal berangkat (kolom departure_time)
-        if ($date) {
-            $query->whereDate('departure_time', Carbon::parse($date)->toDateString());
-        }
-
-        $schedules = $query->paginate(10)->withQueryString();
-
-        // Data pendukung form
-        $buses  = Bus::orderBy('name')->get(['id','name','plate_number','capacity']);
-        $routes = BusRoute::orderBy('origin')->orderBy('destination')->get(['id','origin','destination','distance_km']);
+        $buses = Bus::orderBy('name')->get(['id', 'name', 'plate_number', 'capacity']);
+        $routes = BusRoute::orderBy('origin')->orderBy('destination')->get(['id', 'origin', 'destination', 'is_active']);
 
         return view('admin.schedules.index', compact('schedules', 'buses', 'routes', 'origin', 'destination', 'date'));
     }
 
-    /**
-     * Simpan jadwal baru.
-     */
     public function store(Request $request)
     {
-        $data = $request->validate([
-            'bus_id'          => ['required', 'exists:buses,id'],
-            'route_id'        => ['required', 'exists:routes,id'],
-            'departure_time'  => ['required', 'date'],
-            'arrival_time'    => ['nullable', 'date', 'after_or_equal:departure_time'],
-            'price'           => ['required', 'numeric', 'min:0'],
-            'available_seats' => ['required', 'integer', 'min:0'],
-        ]);
+        $data = $this->validasi($request);
 
-        // Normalisasi tanggal
-        $data['departure_time'] = Carbon::parse($data['departure_time']);
-        if (!empty($data['arrival_time'])) {
-            $data['arrival_time'] = Carbon::parse($data['arrival_time']);
+        if ($pesan = $this->bentrokBus($data)) {
+            return back()->withInput()->with('error', $pesan);
         }
 
         Schedule::create($data);
@@ -74,23 +55,18 @@ class ScheduleController extends Controller
         return back()->with('success', 'Jadwal berhasil ditambahkan.');
     }
 
-    /**
-     * Update jadwal (inline modal atau form edit di halaman yang sama).
-     */
     public function update(Request $request, Schedule $schedule)
     {
-        $data = $request->validate([
-            'bus_id'          => ['required', 'exists:buses,id'],
-            'route_id'        => ['required', 'exists:routes,id'],
-            'departure_time'  => ['required', 'date'],
-            'arrival_time'    => ['nullable', 'date', 'after_or_equal:departure_time'],
-            'price'           => ['required', 'numeric', 'min:0'],
-            'available_seats' => ['required', 'integer', 'min:0'],
-        ]);
+        $data = $this->validasi($request, $schedule);
 
-        $data['departure_time'] = Carbon::parse($data['departure_time']);
-        if (!empty($data['arrival_time'])) {
-            $data['arrival_time'] = Carbon::parse($data['arrival_time']);
+        if ($pesan = $this->bentrokBus($data, $schedule)) {
+            return back()->withInput()->with('error', $pesan);
+        }
+
+        $kursiTertinggi = (int) BookingSeat::where('schedule_id', $schedule->id)->max('seat_number');
+        $kapasitasBaru = (int) Bus::whereKey($data['bus_id'])->value('capacity');
+        if ($kursiTertinggi > $kapasitasBaru) {
+            return back()->with('error', "Bus pengganti hanya {$kapasitasBaru} kursi, padahal kursi nomor {$kursiTertinggi} sudah dipesan.");
         }
 
         $schedule->update($data);
@@ -98,13 +74,54 @@ class ScheduleController extends Controller
         return back()->with('success', 'Jadwal berhasil diperbarui.');
     }
 
-    /**
-     * Hapus jadwal.
-     */
     public function destroy(Schedule $schedule)
     {
+        $aktif = $schedule->bookings()->memegangKursi()->count();
+        if ($aktif > 0) {
+            return back()->with('error', "Jadwal tidak bisa dihapus: masih ada {$aktif} pemesanan aktif. Batalkan pemesanannya dulu.");
+        }
+
         $schedule->delete();
 
         return back()->with('success', 'Jadwal berhasil dihapus.');
+    }
+
+    private function validasi(Request $request, ?Schedule $schedule = null): array
+    {
+        $aturanBerangkat = ['required', 'date'];
+        if (! $schedule) {
+            $aturanBerangkat[] = 'after:now';
+        }
+
+        $data = $request->validate([
+            'bus_id' => ['required', 'exists:buses,id'],
+            'route_id' => ['required', 'exists:routes,id'],
+            'departure_time' => $aturanBerangkat,
+            'arrival_time' => ['required', 'date', 'after:departure_time'],
+            'price' => ['required', 'numeric', 'min:1000', 'max:10000000'],
+        ], [
+            'departure_time.after' => 'Waktu berangkat harus di masa depan.',
+            'arrival_time.after' => 'Waktu tiba harus setelah waktu berangkat.',
+        ]);
+
+        $data['departure_time'] = Carbon::parse($data['departure_time']);
+        $data['arrival_time'] = Carbon::parse($data['arrival_time']);
+
+        return $data;
+    }
+
+    /** Satu bus tidak boleh punya dua jadwal yang waktunya tumpang tindih. */
+    private function bentrokBus(array $data, ?Schedule $kecuali = null): ?string
+    {
+        $bentrok = Schedule::with('route')
+            ->where('bus_id', $data['bus_id'])
+            ->when($kecuali, fn ($q) => $q->whereKeyNot($kecuali->id))
+            ->where('departure_time', '<', $data['arrival_time'])
+            ->where('arrival_time', '>', $data['departure_time'])
+            ->first();
+
+        return $bentrok
+            ? 'Bus ini sudah dijadwalkan ' . $bentrok->route?->nama() . ' pada ' . $bentrok->departure_time->format('d M Y H:i') . '–' . $bentrok->arrival_time->format('H:i') . '.'
+            : null;
     }
 }
