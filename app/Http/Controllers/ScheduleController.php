@@ -1,33 +1,60 @@
 <?php
-// app/Http/Controllers/ScheduleController.php
 
 namespace App\Http\Controllers;
 
+use App\Models\Route as BusRoute;
 use App\Models\Schedule;
+use App\Services\Pemesanan;
 use Illuminate\Http\Request;
 
 class ScheduleController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Schedule::with(['bus', 'route'])
-            ->where('departure_time', '>', now())
-            ->orderBy('departure_time', 'asc');
+        $data = $request->validate([
+            'origin' => ['nullable', 'string', 'max:100'],
+            'destination' => ['nullable', 'string', 'max:100'],
+            'date' => ['nullable', 'date'],
+        ]);
 
-        if ($request->has('origin') && $request->origin) {
-            $query->whereHas('route', function($q) use ($request) {
-                $q->where('origin', 'like', '%' . $request->origin . '%');
-            });
-        }
+        $schedules = Schedule::query()
+            ->with(['bus', 'route'])
+            ->denganKursiTerpakai()
+            ->akanDatang()
+            ->whereHas('route', function ($q) use ($data) {
+                $q->aktif();
+                if (! empty($data['origin'])) {
+                    $q->where('origin', 'like', '%' . $data['origin'] . '%');
+                }
+                if (! empty($data['destination'])) {
+                    $q->where('destination', 'like', '%' . $data['destination'] . '%');
+                }
+            })
+            ->when(! empty($data['date']), fn ($q) => $q->whereDate('departure_time', $data['date']))
+            ->orderBy('departure_time')
+            ->paginate(10)
+            ->withQueryString();
 
-        if ($request->has('destination') && $request->destination) {
-            $query->whereHas('route', function($q) use ($request) {
-                $q->where('destination', 'like', '%' . $request->destination . '%');
-            });
-        }
+        // Saran kota untuk isian asal/tujuan.
+        $kota = BusRoute::aktif()->get(['origin', 'destination'])
+            ->flatMap(fn ($r) => [$r->origin, $r->destination])
+            ->unique()->sort()->values();
 
-        $schedules = $query->paginate(10);
+        return view('schedules.index', compact('schedules', 'kota'));
+    }
 
-        return view('schedules.index', compact('schedules'));
+    public function show(Schedule $schedule)
+    {
+        $schedule->load(['bus', 'route']);
+        abort_unless(optional($schedule->route)->is_active, 404);
+
+        Pemesanan::lepasKedaluwarsa($schedule->id);
+
+        return view('schedules.show', [
+            'schedule' => $schedule,
+            'terisi' => $schedule->kursiTerisi(),
+            'tersisa' => $schedule->kursiTersisa(),
+            'bisaDipesan' => $schedule->departure_time->isFuture(),
+        ]);
     }
 }

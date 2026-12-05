@@ -1,32 +1,32 @@
 <?php
-// app/Http/Controllers/HomeController.php
 
 namespace App\Http\Controllers;
 
+use App\Models\Route as BusRoute;
 use App\Models\Schedule;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class HomeController extends Controller
 {
     public function index()
     {
-        // Redirect user yang sudah login ke dashboard
-        if (Auth::check()) {
-            if (Auth::user()->isAdmin()) {
-                return redirect('/admin/dashboard');
-            } else {
-                return redirect('/dashboard');
-            }
+        if (Auth::check() && Auth::user()->isAdmin()) {
+            return redirect()->route('admin.dashboard');
         }
 
-        // User belum login - tampilkan landing page
-        $popularSchedules = Schedule::with(['bus', 'route'])
-            ->where('departure_time', '>', now())
-            ->orderBy('departure_time', 'asc')
+        $popularSchedules = Schedule::query()
+            ->with(['bus', 'route'])
+            ->denganKursiTerpakai()
+            ->akanDatang()
+            ->whereHas('route', fn ($q) => $q->aktif())
+            ->orderBy('departure_time')
             ->take(6)
             ->get();
 
-        return view('home', compact('popularSchedules'));
+        $kota = BusRoute::aktif()->get(['origin', 'destination'])
+            ->flatMap(fn ($r) => [$r->origin, $r->destination])
+            ->unique()->sort()->values();
+
+        return view('home', compact('popularSchedules', 'kota'));
     }
 }

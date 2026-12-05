@@ -1,85 +1,80 @@
-<!-- resources/views/home.blade.php -->
-
 @extends('layouts.app')
 
-@section('title', 'Home')
+@section('title', 'Tiket Bus Online')
 
 @section('content')
-<div class="container mt-4">
-    <!-- Hero Section -->
-    <div class="row">
-        <div class="col-12">
-            <div class="jumbotron bg-primary text-white p-5 rounded">
-                <h1 class="display-4">Selamat Datang di BusTicket</h1>
-                <p class="lead">Sistem pemesanan tiket bus terpercaya dan nyaman</p>
-                <a href="/schedules" class="btn btn-light btn-lg">Cari Jadwal</a>
+<div class="container">
+    <div class="hero p-4 p-md-5 mb-5">
+        <h1 class="display-6 fw-bold mb-2">Pesan tiket bus, pilih kursimu sendiri</h1>
+        <p class="lead mb-4 opacity-75">Cek jadwal, pilih nomor kursi, bayar, dan dapatkan e-tiket dalam hitungan menit.</p>
+
+        <form method="GET" action="{{ route('schedules.public') }}" class="row g-2 bg-white rounded-3 p-3 text-dark">
+            <div class="col-md-4">
+                <label class="form-label small text-muted mb-1">Dari</label>
+                <input type="text" name="origin" class="form-control" list="daftarKota" placeholder="Kota asal">
             </div>
-        </div>
+            <div class="col-md-4">
+                <label class="form-label small text-muted mb-1">Ke</label>
+                <input type="text" name="destination" class="form-control" list="daftarKota" placeholder="Kota tujuan">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">Tanggal</label>
+                <input type="date" name="date" class="form-control" min="{{ now()->toDateString() }}">
+            </div>
+            <div class="col-md-2 d-grid align-items-end">
+                <button class="btn btn-primary mt-md-4"><i class="fas fa-search me-1"></i>Cari</button>
+            </div>
+            <datalist id="daftarKota">@foreach($kota as $k)<option value="{{ $k }}">@endforeach</datalist>
+        </form>
     </div>
 
-    <!-- Popular Schedules -->
-    <div class="row mt-5">
-        <div class="col-12">
-            <h2>Jadwal Populer</h2>
-            <div class="row">
-                @foreach($popularSchedules as $schedule)
-                <div class="col-md-4 mb-4">
-                    <div class="card h-100">
-                        <div class="card-body">
-                            <h5 class="card-title">{{ $schedule->route->origin }} - {{ $schedule->route->destination }}</h5>
-                            <p class="card-text">
-                                <strong>Bus:</strong> {{ $schedule->bus->name }} ({{ $schedule->bus->bus_class }})<br>
-                                <strong>Berangkat:</strong> {{ $schedule->departure_time->format('d M Y H:i') }}<br>
-                                <strong>Harga:</strong> Rp {{ number_format($schedule->price, 0, ',', '.') }}<br>
-                                <strong>Kursi Tersedia:</strong> {{ $schedule->available_seats }}
-                            </p>
-                        </div>
-                        <div class="card-footer">
-                            @auth
-                                @if(!Auth::user()->isAdmin())
-                                    <a href="/schedules" class="btn btn-primary w-100">Pesan Sekarang</a>
-                                @endif
-                            @else
-                                <a href="/login" class="btn btn-primary w-100">Login untuk Pesan</a>
-                            @endauth
-                        </div>
-                    </div>
-                </div>
-                @endforeach
-            </div>
-        </div>
+    <div class="d-flex justify-content-between align-items-end mb-3">
+        <h2 class="h4 mb-0">Keberangkatan terdekat</h2>
+        <a href="{{ route('schedules.public') }}" class="small">Lihat semua jadwal →</a>
     </div>
 
-    <!-- Features -->
-    <div class="row mt-5">
-        <div class="col-12">
-            <h2 class="text-center mb-4">Mengapa Memilih Kami?</h2>
-            <div class="row">
-                <div class="col-md-4 text-center mb-4">
-                    <div class="feature-icon bg-primary text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" 
-                         style="width: 80px; height: 80px;">
-                        <i class="fs-4">🚌</i>
+    <div class="row g-3 mb-5">
+        @forelse($popularSchedules as $schedule)
+            @php($sisa = $schedule->kursiTersisa())
+            <div class="col-md-6 col-lg-4">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between">
+                            <h5 class="card-title mb-1">{{ $schedule->route->origin }} → {{ $schedule->route->destination }}</h5>
+                            <span class="badge bg-light text-dark border">{{ $schedule->bus->bus_class }}</span>
+                        </div>
+                        <div class="text-muted small mb-3">{{ $schedule->bus->name }}</div>
+                        <div class="small mb-1"><i class="far fa-calendar me-2 text-muted"></i>{{ $schedule->departure_time->translatedFormat('D, d M Y • H:i') }}</div>
+                        <div class="small mb-3"><i class="fas fa-chair me-2 text-muted"></i>
+                            @if($sisa > 0) Sisa {{ $sisa }} kursi @else <span class="text-danger">Penuh</span> @endif
+                        </div>
+                        <div class="fs-5 fw-bold text-primary">Rp {{ number_format($schedule->price, 0, ',', '.') }} <small class="fs-6 text-muted fw-normal">/kursi</small></div>
                     </div>
-                    <h4>Armada Nyaman</h4>
-                    <p>Bus terbaru dengan fasilitas lengkap untuk kenyamanan perjalanan Anda</p>
-                </div>
-                <div class="col-md-4 text-center mb-4">
-                    <div class="feature-icon bg-success text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" 
-                         style="width: 80px; height: 80px;">
-                        <i class="fs-4">💰</i>
+                    <div class="card-footer bg-white border-0 pt-0">
+                        <a href="{{ route('schedules.show', $schedule) }}" class="btn btn-primary w-100 @if($sisa < 1) disabled @endif">Pilih Kursi</a>
                     </div>
-                    <h4>Harga Terjangkau</h4>
-                    <p>Harga kompetitif dengan kualitas pelayanan terbaik</p>
-                </div>
-                <div class="col-md-4 text-center mb-4">
-                    <div class="feature-icon bg-info text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" 
-                         style="width: 80px; height: 80px;">
-                        <i class="fs-4">⚡</i>
-                    </div>
-                    <h4>Pemesanan Mudah</h4>
-                    <p>Proses pemesanan cepat dan mudah melalui platform online</p>
                 </div>
             </div>
+        @empty
+            <div class="col-12"><div class="card"><div class="card-body text-center text-muted py-5">Belum ada jadwal keberangkatan.</div></div></div>
+        @endforelse
+    </div>
+
+    <div class="row g-4 text-center mb-4">
+        <div class="col-md-4">
+            <div class="fs-1 mb-2">💺</div>
+            <h5>Pilih kursi sendiri</h5>
+            <p class="text-muted small">Lihat denah bus dan pilih nomor kursi yang masih kosong.</p>
+        </div>
+        <div class="col-md-4">
+            <div class="fs-1 mb-2">🔒</div>
+            <h5>Kursi dijamin tidak dobel</h5>
+            <p class="text-muted small">Kursi yang sudah kamu pesan tidak bisa diambil orang lain.</p>
+        </div>
+        <div class="col-md-4">
+            <div class="fs-1 mb-2">🎫</div>
+            <h5>E-tiket langsung</h5>
+            <p class="text-muted small">Setelah pembayaran dikonfirmasi, e-tiket bisa dicetak atau disimpan.</p>
         </div>
     </div>
 </div>

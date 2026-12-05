@@ -1,210 +1,85 @@
 @extends('layouts.app')
 
-@section('title', 'Kelola Jadwal')
+@section('title', 'Cari Jadwal Bus')
 
 @section('content')
-<div class="container-xxl py-4" style="max-width:1400px;">
-    <div class="d-flex align-items-center justify-content-between mb-3">
-        <h1 class="h3 mb-0">Kelola Jadwal</h1>
-    </div>
+<div class="container">
+    <h1 class="h3 mb-3">Cari Jadwal</h1>
 
-    @if(session('success')) <div class="alert alert-success">{{ session('success') }}</div> @endif
-    @if($errors->any())
-        <div class="alert alert-danger">
-            <ul class="mb-0">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
-        </div>
-    @endif
-
-    {{-- Filter --}}
-    <div class="card mb-4 shadow-sm border-0">
-        <div class="card-header fw-semibold bg-white">Filter Jadwal</div>
+    <div class="card mb-4">
         <div class="card-body">
-            <form method="GET" action="{{ route('admin.schedules.index') }}" class="row g-3 align-items-end">
+            <form method="GET" action="{{ route('schedules.public') }}" class="row g-2 align-items-end">
                 <div class="col-md-4">
-                    <label class="form-label">Asal</label>
-                    <input type="text" name="origin" value="{{ $origin ?? '' }}" class="form-control" placeholder="cth: Jakarta">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label">Tujuan</label>
-                    <input type="text" name="destination" value="{{ $destination ?? '' }}" class="form-control" placeholder="cth: Bandung">
+                    <label class="form-label small text-muted mb-1">Dari</label>
+                    <input type="text" name="origin" value="{{ request('origin') }}" class="form-control" list="daftarKota" placeholder="Kota asal">
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Tanggal Berangkat</label>
-                    <input type="date" name="date" value="{{ $date ?? '' }}" class="form-control">
-                </div>
-                <div class="col-12 d-flex gap-2">
-                    <button class="btn btn-primary" type="submit">
-                        <i class="bi bi-funnel me-1"></i>Filter
-                    </button>
-                    <a href="{{ route('admin.schedules.index') }}" class="btn btn-outline-secondary">Reset</a>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    {{-- Form Tambah Jadwal (sesuai DB: tanpa available_seats) --}}
-    <div class="card mb-4 shadow-sm border-0">
-        <div class="card-header fw-semibold bg-white">Tambah Jadwal</div>
-        <div class="card-body">
-            <form method="POST" action="{{ route('admin.schedules.store') }}" class="row g-3">
-                @csrf
-                <div class="col-md-3">
-                    <label class="form-label">Bus</label>
-                    <select name="bus_id" class="form-select" required>
-                        <option value="" hidden>Pilih bus</option>
-                        @foreach($buses as $bus)
-                            <option value="{{ $bus->id }}">{{ $bus->name }} ({{ $bus->plate_number }}) • Kap {{ $bus->capacity }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Rute</label>
-                    <select name="route_id" class="form-select" required>
-                        <option value="" hidden>Pilih rute</option>
-                        @foreach($routes as $r)
-                            <option value="{{ $r->id }}">{{ $r->origin }} → {{ $r->destination }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Berangkat</label>
-                    <input type="datetime-local" name="departure_time" class="form-control" required>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Tiba</label>
-                    <input type="datetime-local" name="arrival_time" class="form-control" required>
+                    <label class="form-label small text-muted mb-1">Ke</label>
+                    <input type="text" name="destination" value="{{ request('destination') }}" class="form-control" list="daftarKota" placeholder="Kota tujuan">
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">Harga</label>
-                    <input type="number" name="price" class="form-control" min="0" step="1000" required>
+                    <label class="form-label small text-muted mb-1">Tanggal</label>
+                    <input type="date" name="date" value="{{ request('date') }}" min="{{ now()->toDateString() }}" class="form-control">
                 </div>
-                <div class="col-12">
-                    <button class="btn btn-success" type="submit"><i class="bi bi-plus-lg me-1"></i>Simpan</button>
+                <div class="col-md-2 d-flex gap-2">
+                    <button class="btn btn-primary flex-fill"><i class="fas fa-search"></i> Cari</button>
+                    <a href="{{ route('schedules.public') }}" class="btn btn-outline-secondary" title="Reset"><i class="fas fa-rotate-left"></i></a>
                 </div>
+                <datalist id="daftarKota">@foreach($kota as $k)<option value="{{ $k }}">@endforeach</datalist>
             </form>
         </div>
     </div>
 
-    {{-- Tabel Jadwal --}}
-    <div class="card shadow-sm border-0">
-        <div class="card-header fw-semibold bg-white">Daftar Jadwal</div>
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table align-middle mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th style="width:56px">#</th>
-                            <th>Bus</th>
-                            <th>Rute</th>
-                            <th style="width:170px">Berangkat</th>
-                            <th style="width:170px">Tiba</th>
-                            <th style="width:120px">Harga</th>
-                            <th style="width:130px">Kursi Tersisa</th>
-                            <th class="text-end" style="width:170px">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse($schedules as $i => $s)
-                            @php
-                                $booked   = $s->bookings()->sum('num_of_seats');   // jumlah kursi terpesan
-                                $capacity = $s->bus->capacity ?? 0;
-                                $left     = max($capacity - $booked, 0);
-                            @endphp
-                            <tr>
-                                <td class="text-muted">{{ $schedules->firstItem() + $i }}</td>
-                                <td>
-                                    <div class="fw-semibold">{{ $s->bus->name ?? '-' }}</div>
-                                    <div class="text-muted small">{{ $s->bus->plate_number ?? '' }} • Kap {{ $capacity }}</div>
-                                </td>
-                                <td>{{ $s->route->origin ?? '-' }} → {{ $s->route->destination ?? '-' }}</td>
-                                <td>{{ \Illuminate\Support\Carbon::parse($s->departure_time)->format('d M Y H:i') }}</td>
-                                <td>{{ \Illuminate\Support\Carbon::parse($s->arrival_time)->format('d M Y H:i') }}</td>
-                                <td>Rp{{ number_format($s->price,0,',','.') }}</td>
-                                <td>
-                                    @if($left > 0)
-                                        <span class="badge bg-success">{{ $left }}</span>
-                                    @else
-                                        <span class="badge bg-secondary">Habis</span>
-                                    @endif
-                                </td>
-                                <td class="text-end">
-                                    <div class="btn-group" role="group" aria-label="Aksi">
-                                        {{-- Edit (toggle form) --}}
-                                        <button class="btn btn-sm btn-outline-primary" type="button" title="Edit"
-                                                data-bs-toggle="collapse" data-bs-target="#editRow{{ $s->id }}">
-                                            <i class="bi bi-pencil"></i>
-                                        </button>
-                                        {{-- Delete --}}
-                                        <form action="{{ route('admin.schedules.destroy', $s) }}" method="POST" class="d-inline"
-                                              onsubmit="return confirm('Hapus jadwal ini?')">
-                                            @csrf @method('DELETE')
-                                            <button class="btn btn-sm btn-outline-danger" type="submit" title="Hapus">
-                                                <i class="bi bi-trash"></i>
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
-                            </tr>
+    <p class="text-muted small mb-2">{{ $schedules->total() }} jadwal ditemukan</p>
 
-                            {{-- Row Edit --}}
-                            <tr class="collapse bg-light" id="editRow{{ $s->id }}">
-                                <td colspan="8">
-                                    <form method="POST" action="{{ route('admin.schedules.update', $s) }}" class="row g-3 p-3">
-                                        @csrf @method('PATCH')
-                                        <div class="col-md-3">
-                                            <label class="form-label">Bus</label>
-                                            <select name="bus_id" class="form-select" required>
-                                                @foreach($buses as $bus)
-                                                    <option value="{{ $bus->id }}" @selected($bus->id == $s->bus_id)>
-                                                        {{ $bus->name }} ({{ $bus->plate_number }})
-                                                    </option>
-                                                @endforeach
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Rute</label>
-                                            <select name="route_id" class="form-select" required>
-                                                @foreach($routes as $r)
-                                                    <option value="{{ $r->id }}" @selected($r->id == $s->route_id)>
-                                                        {{ $r->origin }} → {{ $r->destination }}
-                                                    </option>
-                                                @endforeach
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Berangkat</label>
-                                            <input type="datetime-local" name="departure_time" class="form-control"
-                                                   value="{{ \Illuminate\Support\Carbon::parse($s->departure_time)->format('Y-m-d\TH:i') }}" required>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Tiba</label>
-                                            <input type="datetime-local" name="arrival_time" class="form-control"
-                                                   value="{{ \Illuminate\Support\Carbon::parse($s->arrival_time)->format('Y-m-d\TH:i') }}" required>
-                                        </div>
-                                        <div class="col-md-2">
-                                            <label class="form-label">Harga</label>
-                                            <input type="number" name="price" class="form-control" min="0" step="1000" value="{{ $s->price }}" required>
-                                        </div>
-                                        <div class="col-12 d-flex gap-2">
-                                            <button class="btn btn-primary" type="submit">
-                                                <i class="bi bi-check2-circle me-1"></i>Simpan Perubahan
-                                            </button>
-                                            <button class="btn btn-outline-secondary" type="button"
-                                                    data-bs-toggle="collapse" data-bs-target="#editRow{{ $s->id }}">
-                                                Tutup
-                                            </button>
-                                        </div>
-                                    </form>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr><td colspan="8" class="text-center text-muted">Belum ada jadwal.</td></tr>
-                        @endforelse
-                    </tbody>
-                </table>
+    @forelse($schedules as $s)
+        @php($sisa = $s->kursiTersisa())
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="row align-items-center g-3">
+                    <div class="col-md-3">
+                        <div class="fw-semibold">{{ $s->bus->name }}</div>
+                        <span class="badge bg-light text-dark border">{{ $s->bus->bus_class }}</span>
+                        <div class="small text-muted mt-1">{{ \Illuminate\Support\Str::limit($s->bus->facilities, 40) }}</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="text-center">
+                                <div class="fs-5 fw-bold">{{ $s->departure_time->format('H:i') }}</div>
+                                <div class="small text-muted">{{ $s->route->origin }}</div>
+                            </div>
+                            <div class="flex-fill text-center small text-muted">
+                                {{ $s->durasi() }}
+                                <div class="border-top"></div>
+                                {{ $s->departure_time->translatedFormat('d M Y') }}
+                            </div>
+                            <div class="text-center">
+                                <div class="fs-5 fw-bold">{{ $s->arrival_time->format('H:i') }}</div>
+                                <div class="small text-muted">{{ $s->route->destination }}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-2 text-md-center">
+                        @if($sisa > 0)
+                            <span class="badge {{ $sisa <= 5 ? 'bg-warning text-dark' : 'bg-success' }}">Sisa {{ $sisa }} kursi</span>
+                        @else
+                            <span class="badge bg-secondary">Penuh</span>
+                        @endif
+                    </div>
+                    <div class="col-md-3 text-md-end">
+                        <div class="fs-5 fw-bold text-primary mb-1">Rp {{ number_format($s->price, 0, ',', '.') }}</div>
+                        <a href="{{ route('schedules.show', $s) }}" class="btn btn-primary btn-sm px-4 @if($sisa < 1) disabled @endif">Pilih Kursi</a>
+                    </div>
+                </div>
             </div>
-            <div class="p-3">{{ $schedules->links() }}</div>
         </div>
-    </div>
+    @empty
+        <div class="card"><div class="card-body text-center py-5 text-muted">
+            <i class="fas fa-bus fa-3x mb-3"></i>
+            <div>Tidak ada jadwal yang cocok. Coba ubah kota atau tanggal.</div>
+        </div></div>
+    @endforelse
+
+    <div class="mt-3">{{ $schedules->links() }}</div>
 </div>
 @endsection
