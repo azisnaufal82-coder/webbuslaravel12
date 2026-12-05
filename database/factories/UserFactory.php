@@ -32,6 +32,12 @@ class UserFactory extends Factory
         ];
     }
 
+    /** Akun admin (role tidak fillable → di-set lewat state). */
+    public function admin(): static
+    {
+        return $this->state(fn (array $attributes) => ['role' => 'admin']);
+    }
+
     /**
      * Indicate that the model's email address should be unverified.
      */

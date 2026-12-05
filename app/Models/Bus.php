@@ -1,5 +1,4 @@
 <?php
-// app/Models/Bus.php
 
 namespace App\Models;
 
@@ -15,21 +14,21 @@ class Bus extends Model
         'bus_class',
         'capacity',
         'plate_number',
-        'facilities'
+        'facilities',
     ];
 
-    // Add this method to handle facilities
-    public function getFacilitiesArrayAttribute()
+    protected $casts = [
+        'capacity' => 'integer',
+    ];
+
+    /** Fasilitas sebagai array: "AC, Toilet" → ['AC', 'Toilet']. */
+    public function getFacilitiesArrayAttribute(): array
     {
         if (is_array($this->facilities)) {
             return $this->facilities;
         }
-        
-        if (is_string($this->facilities)) {
-            return array_map('trim', explode(',', $this->facilities));
-        }
-        
-        return [];
+
+        return array_values(array_filter(array_map('trim', explode(',', (string) $this->facilities))));
     }
 
     public function schedules()
